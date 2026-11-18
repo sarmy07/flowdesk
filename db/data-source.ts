@@ -11,6 +11,7 @@ export const dataSourceOptions: DataSourceOptions = {
   database: process.env.DB_NAME,
   entities: ['dist/**/*.entity{.ts,.js}'],
   migrations: ['dist/db/migrations/*{.ts,.js}'],
+  migrationsTransactionMode: 'each',
   logging: false,
   synchronize: false,
 };

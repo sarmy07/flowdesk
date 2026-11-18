@@ -16,6 +16,7 @@ import { OrganizationsService } from 'src/organizations/organizations.service';
 import { PlansService } from 'src/plans/plans.service';
 import { PaystackService } from './paystack/paystack.service';
 import { MembershipsService } from 'src/memberships/memberships.service';
+import { Role } from 'src/common/enums/user.role.enum';
 
 @Injectable()
 export class PaymentService {
@@ -30,7 +31,13 @@ export class PaymentService {
     private readonly paystackService: PaystackService,
   ) {}
 
-  async create(dto: CreatePaymentDto) {
+  async create(dto: CreatePaymentDto, userId: string, userRole: Role) {
+    await this.subscriptionService.assertCanManageSubscription(
+      userId,
+      dto.organizationId,
+      userRole,
+    );
+
     const organization = await this.organizationService.findOne(
       dto.organizationId,
     );
@@ -51,6 +58,15 @@ export class PaymentService {
       );
     }
 
+    const subscription = await this.subscriptionService.create(
+      {
+        organizationId: dto.organizationId,
+        planId: dto.planId,
+      },
+      userId,
+      userRole,
+    );
+
     const amount = plan.price;
     const reference = `FLOWDESK-${randomUUID()}`;
     const owner = await this.memebershipService.findOrganizationByOwner(
@@ -64,7 +80,7 @@ export class PaymentService {
     const payment = this.paymentRepo.create({
       organizationId: dto.organizationId,
       planId: dto.planId,
-      subscriptionId: null,
+      subscriptionId: subscription.id,
       amount,
       status: PaymentStatus.PENDING,
       reference,
@@ -94,49 +110,60 @@ export class PaymentService {
   }
 
   async verifyPayment(reference: string) {
-    const payment = await this.paymentRepo.findOne({
-      where: {
-        reference,
-      },
-    });
-    if (!payment) throw new NotFoundException();
+    return this.processSuccessfulPayment(reference);
+  }
 
-    try {
-      const paystackVerify =
-        await this.paystackService.verifyTransaction(reference);
+  async processSuccessfulPayment(reference: string) {
+    const payment = await this.findByReference(reference);
 
-      console.log('PAYSTACK VERIFY:', paystackVerify);
-
-      if (paystackVerify.data.status !== 'success') {
-        payment.status = PaymentStatus.FAILED;
-        await this.paymentRepo.save(payment);
-
-        return {
-          message: 'Payment was not successful',
-          payment,
-        };
-      }
-
-      payment.status = PaymentStatus.SUCCESS;
-      payment.paidAt = new Date();
-
-      const newSubscription = await this.subscriptionService.create({
-        organizationId: payment.organizationId,
-        planId: payment.planId,
-      });
-
-      payment.subscriptionId = newSubscription.id;
-
-      await this.paymentRepo.save(payment);
-
+    if (payment.status === PaymentStatus.SUCCESS) {
       return {
-        message: 'Payment verified successfully',
+        message: 'Payment already processed',
         payment,
-        subscription: newSubscription,
       };
-    } catch (error) {
-      throw error;
     }
+
+    const verifyPaystack = await this.paystackService.verifyTransaction(
+      payment.reference,
+    );
+    const transaction = verifyPaystack.data;
+
+    if (transaction.status !== 'success') {
+      throw new BadRequestException('payment status mismatch');
+    }
+
+    if (transaction.reference !== payment.reference) {
+      throw new BadRequestException('payment reference mismatch');
+    }
+
+    const expectedAmount = Math.round(Number(payment.amount) * 100);
+
+    if (transaction.amount !== expectedAmount) {
+      throw new BadRequestException('payment amount mismatch');
+    }
+
+    if (transaction.currency !== 'NGN') {
+      throw new BadRequestException('currency mismatch');
+    }
+
+    if (!payment.subscriptionId) {
+      throw new BadRequestException('Payment is not linked to a subscription');
+    }
+
+    const subscription = await this.subscriptionService.activateSubscription(
+      payment.subscriptionId,
+    );
+
+    payment.status = PaymentStatus.SUCCESS;
+    payment.paidAt = new Date();
+
+    await this.paymentRepo.save(payment);
+
+    return {
+      message: 'Payment processed successfully',
+      payment,
+      subscription,
+    };
   }
 
   findAll() {

@@ -120,6 +120,18 @@ export class MembershipsService {
     });
   }
 
+  async findOrganizationByUserMembership(
+    userId: string,
+    organizationId: string,
+  ) {
+    return await this.membershipRepo.findOne({
+      where: {
+        userId,
+        organizationId,
+      },
+    });
+  }
+
   async findOne(userId: string, organizationId: string) {
     const membership = await this.membershipRepo.findOne({
       where: {

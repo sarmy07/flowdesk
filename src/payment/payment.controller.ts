@@ -13,6 +13,8 @@ import { CreatePaymentDto } from './dto/create-payment.dto';
 import { UpdatePaymentDto } from './dto/update-payment.dto';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from 'src/auth/guards/jwt.auth.guard';
+import { CurrentUser } from 'src/auth/decorators/current.user.decorator';
+import { User } from 'src/users/entities/user.entity';
 
 @ApiBearerAuth()
 @Controller('payment')
@@ -21,8 +23,8 @@ export class PaymentController {
 
   @UseGuards(JwtAuthGuard)
   @Post()
-  create(@Body() dto: CreatePaymentDto) {
-    return this.paymentService.create(dto);
+  create(@Body() dto: CreatePaymentDto, @CurrentUser() user: User) {
+    return this.paymentService.create(dto, user.id, user.role);
   }
 
   @UseGuards(JwtAuthGuard)
