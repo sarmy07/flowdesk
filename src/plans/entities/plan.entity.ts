@@ -51,6 +51,16 @@ export class Plan {
   @VersionColumn()
   version: number;
 
+  @Column({
+    type: 'int',
+  })
+  maxMembers: number;
+
+  @Column({
+    type: 'int',
+  })
+  maxProjects: number;
+
   @CreateDateColumn()
   createdAt: Date;
 

@@ -2,6 +2,8 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  forwardRef,
+  Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -16,6 +18,7 @@ import { OrganizationsService } from 'src/organizations/organizations.service';
 import { UsageService } from 'src/usage/usage.service';
 import { NotificationsService } from 'src/notifications/notifications.service';
 import { AuditLogsService } from 'src/audit-logs/audit-logs.service';
+import { SubscriptionsService } from 'src/subscriptions/subscriptions.service';
 
 @Injectable()
 export class MembershipsService {
@@ -27,6 +30,8 @@ export class MembershipsService {
     private readonly usageService: UsageService,
     private readonly notificationService: NotificationsService,
     private readonly auditLogsService: AuditLogsService,
+    @Inject(forwardRef(() => SubscriptionsService))
+    private readonly subscriptionService: SubscriptionsService,
   ) {}
 
   async addMember(
@@ -60,6 +65,19 @@ export class MembershipsService {
       throw new ConflictException('User already a member of this organization');
     }
 
+    const subscription =
+      await this.subscriptionService.findActiveByOrganization(organizationId);
+
+    if (!subscription || !subscription.plan) {
+      throw new NotFoundException('Active subscription or plan not found');
+    }
+
+    const usage = await this.usageService.getUsage(organizationId);
+
+    if (usage.members >= subscription.plan.maxMembers) {
+      throw new ForbiddenException('Member limit reached');
+    }
+
     const membership = this.membershipRepo.create({
       userId: dto.userId,
       organizationId,
@@ -67,6 +85,7 @@ export class MembershipsService {
     });
 
     const savedMembership = await this.membershipRepo.save(membership);
+
     await this.usageService.incrementMembers(organization.id);
 
     await this.auditLogsService.log({

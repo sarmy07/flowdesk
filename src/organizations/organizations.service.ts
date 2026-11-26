@@ -17,6 +17,7 @@ import { UsersService } from 'src/users/users.service';
 import { UsageService } from 'src/usage/usage.service';
 import { AuditLogsService } from 'src/audit-logs/audit-logs.service';
 import { Role } from 'src/common/enums/user.role.enum';
+import { SubscriptionsService } from 'src/subscriptions/subscriptions.service';
 
 @Injectable()
 export class OrganizationsService {
@@ -33,6 +34,9 @@ export class OrganizationsService {
 
     @Inject(forwardRef(() => UsageService))
     private readonly usageService: UsageService,
+
+    @Inject(forwardRef(() => SubscriptionsService))
+    private readonly subscriptionService: SubscriptionsService,
   ) {}
 
   async create(dto: CreateOrganizationDto, userId: string) {
@@ -56,6 +60,8 @@ export class OrganizationsService {
       role: OrganizationRole.OWNER,
     });
     await this.membershipRepo.save(membership);
+
+    await this.subscriptionService.assignFreePlan(savedOrganization.id);
 
     await this.usageService.create(savedOrganization.id, 1);
 

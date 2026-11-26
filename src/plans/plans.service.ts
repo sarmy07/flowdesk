@@ -66,6 +66,14 @@ export class PlansService {
     return plan;
   }
 
+  async findByName(name: string) {
+    return await this.planRepo.findOne({
+      where: {
+        name,
+      },
+    });
+  }
+
   async update(id: string, dto: UpdatePlanDto) {
     const plan = await this.findOne(id);
 

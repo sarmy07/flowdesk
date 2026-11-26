@@ -7,6 +7,7 @@ import { Membership } from 'src/memberships/entities/membership.entity';
 import { UsersModule } from 'src/users/users.module';
 import { UsageModule } from 'src/usage/usage.module';
 import { AuditLogsModule } from 'src/audit-logs/audit-logs.module';
+import { SubscriptionsModule } from 'src/subscriptions/subscriptions.module';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { AuditLogsModule } from 'src/audit-logs/audit-logs.module';
     UsersModule,
     AuditLogsModule,
     forwardRef(() => UsageModule),
+    forwardRef(() => SubscriptionsModule),
   ],
   controllers: [OrganizationsController],
   providers: [OrganizationsService],

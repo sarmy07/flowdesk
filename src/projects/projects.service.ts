@@ -49,15 +49,17 @@ export class ProjectsService {
       );
     }
 
+    await this.usageService.checkProjectLimit(organizationId);
+
     const project = this.projectRepo.create({
       ...dto,
       organizationId,
     });
 
-    await this.usageService.incrementprojects(organization.id);
-    await this.projectRepo.save(project);
+    const savedProject = await this.projectRepo.save(project);
+    await this.usageService.incrementProjects(organization.id);
 
-    return project;
+    return savedProject;
   }
 
   findAll() {

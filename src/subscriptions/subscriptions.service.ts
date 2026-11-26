@@ -2,6 +2,8 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  forwardRef,
+  Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -25,6 +27,7 @@ export class SubscriptionsService {
     private readonly subcriptionRepo: Repository<Subscription>,
     private readonly userService: UsersService,
     private readonly planService: PlansService,
+    @Inject(forwardRef(() => OrganizationsService))
     private readonly organizationService: OrganizationsService,
     private readonly membershipService: MembershipsService,
     private readonly dataSource: DataSource,
@@ -90,9 +93,7 @@ export class SubscriptionsService {
     });
     if (!sub) throw new NotFoundException('subscription not found');
 
-    if (sub.status === SubscriptionStatus.ACTIVE) {
-      return sub;
-    }
+    if (sub.status === SubscriptionStatus.ACTIVE) return;
 
     if (sub.status !== SubscriptionStatus.PENDING) {
       throw new BadRequestException('only pending status can be activated');
@@ -141,6 +142,9 @@ export class SubscriptionsService {
         organizationId,
         status: SubscriptionStatus.ACTIVE,
       },
+      relations: {
+        plan: true,
+      },
     });
   }
 
@@ -167,6 +171,28 @@ export class SubscriptionsService {
         'only owner of organization can perform this action',
       );
     }
+  }
+
+  async assignFreePlan(organizationId: string) {
+    const plan = await this.planService.findByName('Free');
+    if (!plan) throw new NotFoundException();
+
+    if (!plan.isActive) throw new ConflictException('Plan is not active');
+
+    const startDate = new Date();
+    const endDate = new Date(startDate);
+    endDate.setFullYear(endDate.getFullYear() + 1);
+
+    const subscription = this.subcriptionRepo.create({
+      planId: plan.id,
+      organizationId,
+      startDate,
+      endDate,
+    });
+
+    subscription.status = SubscriptionStatus.ACTIVE;
+
+    return await this.subcriptionRepo.save(subscription);
   }
 
   async cancelSubscription(

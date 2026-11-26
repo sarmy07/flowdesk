@@ -8,7 +8,7 @@ import { CreatePaymentDto } from './dto/create-payment.dto';
 import { UpdatePaymentDto } from './dto/update-payment.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Payment } from './entities/payment.entity';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { SubscriptionsService } from 'src/subscriptions/subscriptions.service';
 import { PaymentStatus } from 'src/common/enums/payment.status.enum';
 import { randomUUID } from 'crypto';
@@ -29,6 +29,7 @@ export class PaymentService {
     private readonly memebershipService: MembershipsService,
 
     private readonly paystackService: PaystackService,
+    private readonly dataSource: DataSource,
   ) {}
 
   async create(dto: CreatePaymentDto, userId: string, userRole: Role) {
@@ -131,39 +132,60 @@ export class PaymentService {
     if (transaction.status !== 'success') {
       throw new BadRequestException('payment status mismatch');
     }
+    //  this is to prevent two simultaneous request - idempotency using database locking
+    return this.dataSource.transaction(async (manager) => {
+      const paymentRepo = manager.getRepository(Payment);
 
-    if (transaction.reference !== payment.reference) {
-      throw new BadRequestException('payment reference mismatch');
-    }
+      const lockedPayment = await paymentRepo.findOne({
+        where: { reference },
+        lock: {
+          mode: 'pessimistic_write',
+        },
+      });
 
-    const expectedAmount = Math.round(Number(payment.amount) * 100);
+      if (!lockedPayment) throw new NotFoundException('payment not found');
 
-    if (transaction.amount !== expectedAmount) {
-      throw new BadRequestException('payment amount mismatch');
-    }
+      if (lockedPayment.status === PaymentStatus.SUCCESS) {
+        return {
+          message: 'Payment already processed',
+          payment: lockedPayment,
+        };
+      }
 
-    if (transaction.currency !== 'NGN') {
-      throw new BadRequestException('currency mismatch');
-    }
+      if (transaction.reference !== lockedPayment.reference) {
+        throw new BadRequestException('payment reference mismatch');
+      }
 
-    if (!payment.subscriptionId) {
-      throw new BadRequestException('Payment is not linked to a subscription');
-    }
+      const expectedAmount = Math.round(Number(lockedPayment.amount) * 100);
+      if (transaction.amount !== expectedAmount) {
+        throw new BadRequestException('payment amount mismatch');
+      }
 
-    const subscription = await this.subscriptionService.activateSubscription(
-      payment.subscriptionId,
-    );
+      if (transaction.currency !== 'NGN') {
+        throw new BadRequestException('currency mismatch');
+      }
 
-    payment.status = PaymentStatus.SUCCESS;
-    payment.paidAt = new Date();
+      if (!lockedPayment.subscriptionId) {
+        throw new BadRequestException(
+          'Payment is not linked to a subscription',
+        );
+      }
 
-    await this.paymentRepo.save(payment);
+      const subscription = await this.subscriptionService.activateSubscription(
+        lockedPayment.subscriptionId,
+      );
 
-    return {
-      message: 'Payment processed successfully',
-      payment,
-      subscription,
-    };
+      lockedPayment.status = PaymentStatus.SUCCESS;
+      lockedPayment.paidAt = new Date();
+
+      await paymentRepo.save(lockedPayment);
+
+      return {
+        message: 'Payment processed successfully',
+        payment: lockedPayment,
+        subscription,
+      };
+    });
   }
 
   findAll() {

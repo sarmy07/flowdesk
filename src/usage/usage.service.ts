@@ -1,4 +1,6 @@
 import {
+  BadRequestException,
+  ForbiddenException,
   forwardRef,
   Inject,
   Injectable,
@@ -9,6 +11,7 @@ import { Repository } from 'typeorm';
 import { Usage } from './entities/usage.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { OrganizationsService } from 'src/organizations/organizations.service';
+import { SubscriptionsService } from 'src/subscriptions/subscriptions.service';
 
 @Injectable()
 export class UsageService {
@@ -16,11 +19,15 @@ export class UsageService {
     @InjectRepository(Usage)
     private readonly usageRepo: Repository<Usage>,
 
+    @Inject(forwardRef(() => SubscriptionsService))
+    private readonly subscriptionService: SubscriptionsService,
+
     @Inject(forwardRef(() => OrganizationsService))
     private readonly organizationService: OrganizationsService,
   ) {}
+
   async create(organizationId: string, members: number) {
-    const organization = await this.organizationService.findOne(organizationId);
+    await this.organizationService.findOne(organizationId);
     const usage = this.usageRepo.create({
       organizationId,
       members,
@@ -52,12 +59,14 @@ export class UsageService {
   async decrementMembers(organizationId: string) {
     const usage = await this.findOne(organizationId);
     if (!usage) throw new NotFoundException();
+
+    if (usage.members <= 0) return;
     usage.members -= 1;
 
     return await this.usageRepo.save(usage);
   }
 
-  async incrementprojects(organizationId: string) {
+  async incrementProjects(organizationId: string) {
     const usage = await this.usageRepo.findOne({
       where: {
         organizationId,
@@ -78,9 +87,23 @@ export class UsageService {
     });
 
     if (!usage) throw new NotFoundException();
-
+    if (usage.projects <= 0) return;
     usage.projects -= 1;
     return await this.usageRepo.save(usage);
+  }
+
+  async checkProjectLimit(organizationId: string) {
+    const activeSub =
+      await this.subscriptionService.findActiveByOrganization(organizationId);
+
+    if (!activeSub) throw new NotFoundException();
+
+    const usage = await this.getUsage(organizationId);
+
+    if (usage.projects >= activeSub.plan.maxProjects) {
+      throw new ForbiddenException('project limit reached');
+    }
+    return true;
   }
 
   findAll() {

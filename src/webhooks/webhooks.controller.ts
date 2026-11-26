@@ -38,6 +38,7 @@ export class WebhooksController {
     // console.log('RAW BODY TYPE:', typeof req.rawBody);
     // console.log('IS BUFFER:', Buffer.isBuffer(req.rawBody));
     // console.log('RAW BODY:', req.rawBody);
+    console.log('Is raw body a Buffer:', Buffer.isBuffer(req.rawBody));
     return this.webhooksService.handlePaystackWebhook(
       body,
       signature,

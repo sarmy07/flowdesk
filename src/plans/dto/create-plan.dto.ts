@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import {
   IsEnum,
+  IsInt,
   IsNotEmpty,
   IsNumber,
   IsString,
@@ -29,4 +30,16 @@ export class CreatePlanDto {
   @ApiProperty()
   @IsEnum(BillingInterval)
   billingInterval: BillingInterval;
+
+  @ApiProperty()
+  @IsNumber()
+  @IsInt()
+  @Min(1)
+  maxMembers: number;
+
+  @ApiProperty()
+  @IsNumber()
+  @IsInt()
+  @Min(1)
+  maxProjects: number;
 }
