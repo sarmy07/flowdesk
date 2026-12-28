@@ -10,7 +10,7 @@ import {
 import { UpdateMembershipDto } from './dto/update-membership.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Membership } from './entities/membership.entity';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { AddMemberDto } from './dto/add-member.dto';
 import { UsersService } from 'src/users/users.service';
 import { OrganizationRole } from 'src/common/enums/organization-role.enum';
@@ -32,6 +32,8 @@ export class MembershipsService {
     private readonly auditLogsService: AuditLogsService,
     @Inject(forwardRef(() => SubscriptionsService))
     private readonly subscriptionService: SubscriptionsService,
+
+    private readonly dataSource: DataSource,
   ) {}
 
   async addMember(
@@ -84,9 +86,36 @@ export class MembershipsService {
       role: OrganizationRole.MEMBER,
     });
 
-    const savedMembership = await this.membershipRepo.save(membership);
+    // const savedMembership = await this.membershipRepo.save(membership);
 
-    await this.usageService.incrementMembers(organization.id);
+    // await this.usageService.incrementMembers(organization.id);
+
+    // await this.auditLogsService.log({
+    //   organizationId: organization.id,
+    //   userId: currentUserId,
+    //   action: 'MEMBER_ADDED',
+    //   details: {
+    //     addedUserId: user.id,
+    //     role: OrganizationRole.MEMBER,
+    //   },
+    // });
+
+    // await this.notificationService.queueInvitationEmail(
+    //   user.email,
+    //   organization.name,
+    // );
+
+    // return savedMembership;
+
+    const savedMembership = await this.dataSource.transaction(
+      async (manager) => {
+        const savedMembership = await manager
+          .getRepository(Membership)
+          .save(membership);
+
+        await this.usageService.incrementMembers(organizationId, manager);
+      },
+    );
 
     await this.auditLogsService.log({
       organizationId: organization.id,

@@ -7,7 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { UpdateUsageDto } from './dto/update-usage.dto';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { Usage } from './entities/usage.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { OrganizationsService } from 'src/organizations/organizations.service';
@@ -47,27 +47,41 @@ export class UsageService {
     return usage;
   }
 
-  async incrementMembers(organizationId: string) {
-    const usage = await this.findOne(organizationId);
+  async incrementMembers(organizationId: string, manager?: EntityManager) {
+    const usageRepo = manager ? manager.getRepository(Usage) : this.usageRepo;
+
+    // const usage = await this.findOne(organizationId);
+    const usage = await usageRepo.findOne({
+      where: { organizationId },
+    });
     if (!usage) throw new NotFoundException('Usage not found');
 
     usage.members += 1;
 
-    return await this.usageRepo.save(usage);
+    // return await this.usageRepo.save(usage);
+    return await usageRepo.save(usage);
   }
 
-  async decrementMembers(organizationId: string) {
-    const usage = await this.findOne(organizationId);
+  async decrementMembers(organizationId: string, manager?: EntityManager) {
+    const usageRepo = manager ? manager.getRepository(Usage) : this.usageRepo;
+
+    // const usage = await this.findOne(organizationId);
+    const usage = await usageRepo.findOne({
+      where: { organizationId },
+    });
     if (!usage) throw new NotFoundException();
 
-    if (usage.members <= 0) return;
+    if (usage.members <= 0)
+      throw new BadRequestException('Member usage cannot be negative');
     usage.members -= 1;
 
-    return await this.usageRepo.save(usage);
+    return await usageRepo.save(usage);
   }
 
-  async incrementProjects(organizationId: string) {
-    const usage = await this.usageRepo.findOne({
+  async incrementProjects(organizationId: string, manager?: EntityManager) {
+    const usageRepo = manager ? manager.getRepository(Usage) : this.usageRepo;
+
+    const usage = await usageRepo.findOne({
       where: {
         organizationId,
       },
@@ -76,29 +90,46 @@ export class UsageService {
     if (!usage) throw new NotFoundException();
 
     usage.projects += 1;
-    return await this.usageRepo.save(usage);
+    // return await this.usageRepo.save(usage);
+    return await usageRepo.save(usage);
   }
 
-  async decrementProjects(organizationId: string) {
-    const usage = await this.usageRepo.findOne({
+  async decrementProjects(organizationId: string, manager?: EntityManager) {
+    const usageRepo = manager ? manager.getRepository(Usage) : this.usageRepo;
+
+    const usage = await usageRepo.findOne({
       where: {
         organizationId,
       },
     });
 
     if (!usage) throw new NotFoundException();
-    if (usage.projects <= 0) return;
+    if (usage.projects <= 0)
+      throw new BadRequestException('Project usage cannot be negative');
+
     usage.projects -= 1;
-    return await this.usageRepo.save(usage);
+    // return await this.usageRepo.save(usage);
+    return await usageRepo.save(usage);
   }
 
-  async checkProjectLimit(organizationId: string) {
+  async checkProjectLimit(organizationId: string, manager: EntityManager) {
     const activeSub =
       await this.subscriptionService.findActiveByOrganization(organizationId);
-
     if (!activeSub) throw new NotFoundException();
 
-    const usage = await this.getUsage(organizationId);
+    // const usageRepo = manager ? manager.getRepository(Usage) : this.usageRepo;
+    const usageRepo = manager.getRepository(Usage);
+
+    const usage = await usageRepo.findOne({
+      where: {
+        organizationId,
+      },
+      lock: {
+        mode: 'pessimistic_write',
+      },
+    });
+    if (!usage) throw new NotFoundException('Usage not found');
+    // const usage = await this.getUsage(organizationId);
 
     if (usage.projects >= activeSub.plan.maxProjects) {
       throw new ForbiddenException('project limit reached');

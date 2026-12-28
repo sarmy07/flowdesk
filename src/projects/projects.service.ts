@@ -8,7 +8,7 @@ import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Project } from './entities/project.entity';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { OrganizationsService } from 'src/organizations/organizations.service';
 import { MembershipsService } from 'src/memberships/memberships.service';
 import { OrganizationRole } from 'src/common/enums/organization-role.enum';
@@ -22,6 +22,7 @@ export class ProjectsService {
     private readonly organizationService: OrganizationsService,
     private readonly membershipService: MembershipsService,
     private readonly usageService: UsageService,
+    private readonly dataSource: DataSource,
   ) {}
 
   async create(
@@ -49,17 +50,19 @@ export class ProjectsService {
       );
     }
 
-    await this.usageService.checkProjectLimit(organizationId);
-
     const project = this.projectRepo.create({
       ...dto,
       organizationId,
     });
 
-    const savedProject = await this.projectRepo.save(project);
-    await this.usageService.incrementProjects(organization.id);
+    // const savedProject = await this.projectRepo.save(project);
+    return await this.dataSource.transaction(async (manager) => {
+      await this.usageService.checkProjectLimit(organizationId, manager);
+      const savedProject = await manager.getRepository(Project).save(project);
 
-    return savedProject;
+      await this.usageService.incrementProjects(organization.id, manager);
+      return savedProject;
+    });
   }
 
   findAll() {
